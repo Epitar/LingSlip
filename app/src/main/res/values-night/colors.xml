@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色模式下的系统开屏背景，与 Compose SplashOverlay 保持一致。 -->
+    <color name="splash_background">#0E1418</color>
+</resources>

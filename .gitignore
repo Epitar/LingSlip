@@ -1,0 +1,49 @@
+# Gradle 与构建产物
+.gradle/
+.gradle-home/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.apk
+*.aab
+*.ap_
+*.dex
+dist/
+releases/
+captures/
+externalNativeBuild/
+.cxx/
+.kotlin/
+
+# 本地 Android / Gradle 环境（体积大，且包含本机绝对路径）
+.android-sdk/
+.android-home/
+.build-tools/
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+local.properties
+**/local.properties
+
+# 签名材料（绝不提交）
+*.jks
+*.keystore
+*.p12
+*.pepk
+keystore.properties
+app/keystore/*
+!app/keystore/README.md
+# 标准 Android 调试密钥（公开口令 android/androiddebugkey），仅为保证纯净克隆可直接构建
+!app/keystore/debug.keystore
+
+# 本地备份、恢复与临时目录
+backups/
+.recover/
+.tmp/
+
+# 系统与日志
+.DS_Store
+Thumbs.db
+*.hprof
+*.log
