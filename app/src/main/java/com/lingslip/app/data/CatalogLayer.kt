@@ -94,7 +94,9 @@ object CatalogLayer {
                 pinyinSpace = parts.space,
                 alias = o?.alias.orEmpty(),
                 aliases = aliases[herb.name].orEmpty(),
-                category = herb.category,
+                category = o?.category?.trim().orEmpty()
+                    .takeUnless { it.isBlank() || it == "其他" }
+                    ?: herb.category.ifBlank { "其他" },
                 defaultDose = o?.defaultDose?.trim().orEmpty(),
                 defaultDecoction = o?.decoction.orEmpty(),
                 builtin = true,
@@ -116,7 +118,9 @@ object CatalogLayer {
                 pinyinFull = parts.full,
                 pinyinSpace = parts.space,
                 alias = o?.alias.orEmpty(),
-                category = c.category.ifBlank { "自定义" },
+                category = o?.category?.trim().orEmpty()
+                    .takeUnless { it.isBlank() || it == "其他" }
+                    ?: c.category.ifBlank { "自定义" },
                 defaultDose = o?.defaultDose?.trim().orEmpty(),
                 defaultDecoction = o?.decoction.orEmpty(),
                 builtin = false,
@@ -147,7 +151,7 @@ object CatalogLayer {
                 )
                 PointEntry(
                     name = p,
-                    meridian = m.name,
+                    meridian = o?.category?.ifBlank { m.name } ?: m.name,
                     alias = o?.alias.orEmpty(),
                     aliases = aliases[p].orEmpty(),
                     builtin = true,
@@ -171,7 +175,7 @@ object CatalogLayer {
             val parts = pinyinParts(o, fallbackFull, fallbackInitial, c.pinyin)
             PointEntry(
                 name = c.name,
-                meridian = c.meridian.ifBlank { "自定义" },
+                meridian = o?.category?.ifBlank { c.meridian }.orEmpty().ifBlank { "自定义" },
                 alias = o?.alias.orEmpty(),
                 aliases = aliases[c.name].orEmpty(),
                 builtin = false,
@@ -184,6 +188,25 @@ object CatalogLayer {
         }
         return builtins + custom
     }
+
+    /**
+     * 返回某一类目的真实分类集合（已应用覆盖层与自定义条目），供分类选择器使用。
+     * 与主界面分组同源：西药只含西药分类，中成药只含中成药分类。
+     */
+    fun categories(
+        kind: String,
+        catalog: Catalog,
+        overrides: List<CatalogOverrideEntity>,
+        customMeds: List<CustomMedEntity> = emptyList(),
+        customHerbs: List<CustomHerbEntity> = emptyList(),
+        customPoints: List<CustomAcupointEntity> = emptyList()
+    ): List<String> = when (kind) {
+        "herb" -> herbs(catalog, overrides, customHerbs).map { it.category }
+        "western" -> western(catalog, overrides, customMeds).map { it.category }
+        "patent" -> patents(catalog, overrides, customMeds).map { it.category }
+        "acupoint" -> points(catalog, overrides, customPoints).map { it.meridian }
+        else -> emptyList()
+    }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     fun units(
         catalog: Catalog,
@@ -247,7 +270,9 @@ object CatalogLayer {
                 pinyinFull = parts.full,
                 alias = o?.alias.orEmpty(),
                 aliases = aliases[med.name].orEmpty(),
-                category = med.category,
+                category = o?.category?.trim().orEmpty()
+                    .takeUnless { it.isBlank() || it == "其他" }
+                    ?: med.category.ifBlank { "其他" },
                 builtin = true,
                 hidden = o?.hidden == true,
                 kind = kind

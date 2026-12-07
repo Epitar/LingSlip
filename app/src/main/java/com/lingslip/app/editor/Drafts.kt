@@ -24,6 +24,8 @@ object Drafts {
                     put("dose", item.dose)
                     put("unit", item.unit)
                     put("decoction", item.decoction)
+                    put("display", item.display)
+                    put("alternates", item.alternates)
                 }
             )
         }
@@ -40,7 +42,9 @@ object Drafts {
                     name = obj.optString("name"),
                     dose = obj.optString("dose", "10"),
                     unit = obj.optString("unit", "g"),
-                    decoction = obj.optString("decoction")
+                    decoction = obj.optString("decoction"),
+                    display = obj.optString("display"),
+                    alternates = obj.optString("alternates")
                 )
             }.filter { it.name.isNotBlank() }
         }.getOrDefault(emptyList())
@@ -73,6 +77,7 @@ object Drafts {
                     put("brands", item.brands)
                     put("mode", item.mode)
             put("selectedBrand", item.selectedBrand)
+                    put("selectedAlias", item.selectedAlias)
                 }
             )
         }

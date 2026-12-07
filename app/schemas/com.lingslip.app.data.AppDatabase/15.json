@@ -1,8 +1,8 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 13,
-    "identityHash": "4cd849436813af0fd71ae1c2c42a78df",
+    "version": 15,
+    "identityHash": "be2343dd0e42ae0516cd87c044330139",
     "entities": [
       {
         "tableName": "teachers",
@@ -592,12 +592,12 @@
         "indices": [
           {
             "name": "index_templates_name",
-            "unique": true,
+            "unique": false,
             "columnNames": [
               "name"
             ],
             "orders": [],
-            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_templates_name` ON `${TABLE_NAME}` (`name`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_templates_name` ON `${TABLE_NAME}` (`name`)"
           }
         ],
         "foreignKeys": []
@@ -781,7 +781,7 @@
       },
       {
         "tableName": "catalog_overrides",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`kind` TEXT NOT NULL, `name` TEXT NOT NULL, `alias` TEXT NOT NULL, `defaultDose` TEXT NOT NULL, `decoction` TEXT NOT NULL, `form` TEXT NOT NULL DEFAULT '', `spec` TEXT NOT NULL DEFAULT '', `amount` TEXT NOT NULL DEFAULT '', `pinyin` TEXT NOT NULL DEFAULT '', `pinyinFull` TEXT NOT NULL DEFAULT '', `pinyinInitial` TEXT NOT NULL DEFAULT '', `hidden` INTEGER NOT NULL, `deleted` INTEGER NOT NULL DEFAULT 0, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`kind`, `name`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`kind` TEXT NOT NULL, `name` TEXT NOT NULL, `alias` TEXT NOT NULL, `defaultDose` TEXT NOT NULL, `decoction` TEXT NOT NULL, `form` TEXT NOT NULL DEFAULT '', `spec` TEXT NOT NULL DEFAULT '', `amount` TEXT NOT NULL DEFAULT '', `category` TEXT NOT NULL DEFAULT '', `pinyin` TEXT NOT NULL DEFAULT '', `pinyinFull` TEXT NOT NULL DEFAULT '', `pinyinInitial` TEXT NOT NULL DEFAULT '', `hidden` INTEGER NOT NULL, `deleted` INTEGER NOT NULL DEFAULT 0, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`kind`, `name`))",
         "fields": [
           {
             "fieldPath": "kind",
@@ -830,6 +830,13 @@
           {
             "fieldPath": "amount",
             "columnName": "amount",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
             "affinity": "TEXT",
             "notNull": true,
             "defaultValue": "''"
@@ -1307,7 +1314,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4cd849436813af0fd71ae1c2c42a78df')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'be2343dd0e42ae0516cd87c044330139')"
     ]
   }
 }

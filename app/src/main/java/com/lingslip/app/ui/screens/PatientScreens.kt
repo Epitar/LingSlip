@@ -319,24 +319,29 @@ fun PatientDetailScreen(app: LingSlipApp, nav: NavController, patientId: Long) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                androidx.compose.animation.AnimatedVisibility(
+                val patientInfoRows = listOf(
+                "性别" to patient?.gender.orEmpty(),
+                "年龄" to patient?.age.orEmpty(),
+                "就诊科室" to patient?.department.orEmpty(),
+                "病房/床号" to patient?.wardBed.orEmpty()
+            )
+            val hasPatientInfo = patientInfoRows.any { it.second.isNotBlank() } ||
+                !patient?.note.isNullOrBlank()
+            if (hasPatientInfo) {
+            androidx.compose.animation.AnimatedVisibility(
         visible = !searchOpen,
         enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
     ) {
         com.lingslip.app.ui.components.DetailInfoCard(
                         collapsed = searchOpen,
-                            rows = listOf(
-                                "性别" to patient?.gender.orEmpty(),
-                                "年龄" to patient?.age.orEmpty(),
-                                "就诊科室" to patient?.department.orEmpty(),
-                                "病房/床号" to patient?.wardBed.orEmpty()
-                            ),
+                            rows = patientInfoRows,
                             note = patient?.note.orEmpty(),
                             noteMaxLines = 1,
                             onNoteClick = { showNote = true }
                         )
     }
+            }
             }
             item {
                 Row(

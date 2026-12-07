@@ -3,15 +3,18 @@ package com.lingslip.app.editor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,11 +53,15 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.lingslip.app.LingSlipApp
 import com.lingslip.app.data.MedHit
 import com.lingslip.app.data.MedIndex
+import com.lingslip.app.ui.components.CatalogDraft
+import com.lingslip.app.ui.components.CatalogEntryFormDialog
+import com.lingslip.app.ui.components.rememberCategoryOptions
 import com.lingslip.app.ui.components.PrescriptionHeader
 import com.lingslip.app.ui.TextInputDialog
 import kotlinx.coroutines.delay
@@ -89,6 +96,7 @@ fun WesternPrescriptionSheet(
     var input by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var customDialog by remember { mutableStateOf(false) }
+    var customDraft by remember { mutableStateOf(CatalogDraft()) }
     var autoFocusName by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
@@ -199,7 +207,7 @@ fun WesternPrescriptionSheet(
                         if (!searching && hits.isEmpty()) {
                             item {
                                 Text(
-                                    "没有匹配的${if (patent) "中成药" else "西药"}，可在设置中添加，或点击下方按钮快速新建",
+                                    "没有匹配的${if (patent) "中成药" else "西药"}，可在设置中添加，或点击下方「${if (patent) "自定义中成药" else "自定义西药"}」按钮快速新建",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(8.dp)
@@ -261,17 +269,38 @@ fun WesternPrescriptionSheet(
         }
     }
 
+    val medCategories = rememberCategoryOptions(app, kind)
+
     if (customDialog) {
-        TextInputDialog(
-            title = if (patent) "添加自定义中成药" else "添加自定义西药",
-            label = if (patent) "中成药名" else "西药名",
+        CatalogEntryFormDialog(
+            kind = kind,
+            title = if (patent) "自定义中成药" else "自定义西药",
+            initial = customDraft,
+            draft = customDraft,
+            onDraftChange = { customDraft = it },
+            categories = medCategories,
+            forms = (app.catalog.western.map { it.form } + app.catalog.patent.map { it.form })
+                .filter { it.isNotBlank() }.distinct(),
             onDismiss = { customDialog = false },
-            onConfirm = { name ->
-                scope.launch {
-                    app.meds.add(name, kind = kind, category = "自定义")
-                    refresh += 1
-                    query = name
-                    customDialog = false
+            onConfirm = { data ->
+                val name = data.name.trim()
+                if (name.isNotEmpty()) {
+                    scope.launch {
+                        app.meds.add(
+                            name,
+                            kind = kind,
+                            form = data.form,
+                            spec = data.spec,
+                            amount = data.amount,
+                            category = "自定义"
+                        )
+                        if (data.aliases.isNotEmpty()) {
+                            app.repository.setAliasTags(kind, name, data.aliases)
+                        }
+                        refresh += 1
+                        query = name
+                        customDialog = false
+                    }
                 }
             }
         )
@@ -370,9 +399,7 @@ private fun WesternItemRow(
                 Modifier
                     .weight(1f)
                     .clickable(
-                        enabled = item.brandList.isNotEmpty() ||
-                            item.english.isNotBlank() ||
-                            item.selectedAlias.isNotBlank()
+                        enabled = item.canSwitch
                     ) {
                         onToggleName()
                     }
@@ -381,16 +408,27 @@ private fun WesternItemRow(
                     Text(
                         item.displayName,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (item.brandList.isNotEmpty() || item.english.isNotBlank() || item.selectedAlias.isNotBlank()) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.Outlined.SwapHoriz,
-                            contentDescription = "切换名称",
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    if (item.canSwitch) {
+                        Spacer(Modifier.width(2.dp))
+                        Box(
+                            Modifier
+                                .widthIn(min = 32.dp, max = 32.dp)
+                                .height(32.dp)
+                                .clickable { onToggleName() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.SwapHoriz,
+                                contentDescription = "切换名称",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
                 if (item.mode != 0 && item.name != item.displayName) {

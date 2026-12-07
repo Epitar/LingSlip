@@ -658,15 +658,18 @@ fun RecordEditScreen(app: LingSlipApp, nav: NavController, recordId: Long, patie
     }
 
     if (showTagDialog) {
-        val allTags by app.repository.observeTags().collectAsStateWithLifecycle(emptyList())
+        val allTags by app.repository.observeTagLibrary().collectAsStateWithLifecycle(emptyList())
         TagPickerDialog(
             all = allTags.map { it.tag.name },
             selected = tagNames,
             onDismiss = { showTagDialog = false },
             onConfirm = { picked ->
-                tagNames = picked.distinct()
+                val names = picked.distinct()
+                tagNames = names
                 dirty = true
                 showTagDialog = false
+                // 新标签立即写入全局标签库，未保存病历也能在其他病历中复用。
+                scope.launch { names.forEach { app.repository.addTag(it) } }
             }
         )
     }

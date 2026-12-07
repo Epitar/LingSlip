@@ -350,23 +350,64 @@ class Repository(
     suspend fun renameTag(id: Long, name: String) = tags.rename(id, name.trim())
 
     fun observeTags(): Flow<List<TagWithCount>> = tags.observeAll()
+    fun observeTagLibrary(): Flow<List<TagWithCount>> = tags.observeLibrary()
     fun observeTagsForRecord(recordId: Long): Flow<List<TagEntity>> = tags.observeForRecord(recordId)
-    suspend fun addTag(name: String): Long = tags.insert(TagEntity(name = name.trim()))
+    suspend fun addTag(name: String): Long = tags.insertIgnore(TagEntity(name = name.trim()))
     suspend fun deleteTag(id: Long) = tags.delete(id)
 
     // ---------- 模板 ----------
     fun observeTemplates(): Flow<List<TemplateEntity>> = templates.observeAll()
     suspend fun getTemplate(id: Long): TemplateEntity? = templates.byId(id)
-    suspend fun saveTemplate(id: Long?, name: String, description: String, content: String): Long {
+    suspend fun saveTemplate(
+        id: Long?,
+        name: String,
+        description: String,
+        content: String
+    ): TemplateSaveResult {
+        val base = name.trim().ifBlank { "未命名模板" }
+        val desc = description.trim()
+        // 只有“名称 + 说明”完全相同的模板才加序号；同名不同说明允许并存。
+        val duplicate = templates.byName(base).any {
+            it.id != (id ?: -1L) && it.description.trim() == desc
+        }
+        val finalName = if (duplicate) uniqueTemplateName(base, desc) else base
         val now = System.currentTimeMillis()
-        return if (id == null) {
-            templates.insert(TemplateEntity(name = name.trim(), description = description.trim(), content = content, createdAt = now, updatedAt = now))
-        } else {
-            val old = templates.byId(id) ?: return 0
-            templates.update(old.copy(name = name.trim(), description = description.trim(), content = content, updatedAt = now))
-            id
+        return try {
+            val savedId = if (id == null) {
+                templates.insert(
+                    TemplateEntity(
+                        name = finalName,
+                        description = desc,
+                        content = content,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            } else {
+                val old = templates.byId(id)
+                if (old == null) 0L else {
+                    templates.update(old.copy(name = finalName, description = desc, content = content, updatedAt = now))
+                    id
+                }
+            }
+            TemplateSaveResult(savedId, finalName, duplicate && savedId > 0L)
+        } catch (t: Throwable) {
+            TemplateSaveResult(0L, finalName, false)
         }
     }
+
+    /** 仅在“名称 + 说明”同时重复时生成序号。 */
+    private suspend fun uniqueTemplateName(base: String, description: String): String {
+        var index = 1
+        while (index <= 999) {
+            val candidate = "$base ($index)"
+            val clash = templates.byName(candidate).any { it.description.trim() == description }
+            if (!clash) return candidate
+            index++
+        }
+        return "$base (${System.currentTimeMillis()})"
+    }
+
     suspend fun deleteTemplate(id: Long) = trash.markTemplate(id, System.currentTimeMillis(), newBatch())
 
     // ---------- 回收站 ----------
@@ -610,6 +651,7 @@ class Repository(
         spec: String = "",
         amount: String = "",
         pinyin: String = "",
+        category: String = "",
         hidden: Boolean = false,
         deleted: Boolean = false
     ) = catalogOverrides.upsert(
@@ -623,6 +665,7 @@ class Repository(
             spec = spec.trim(),
             amount = amount.trim(),
             pinyin = pinyin.trim(),
+            category = category.trim(),
             hidden = hidden,
             deleted = deleted,
             updatedAt = System.currentTimeMillis()
@@ -691,6 +734,32 @@ class Repository(
     }
 
     /** 启动时执行一次幂等清洗：拆分中英混排别名并重算缺失拼音。 */
+    /**
+     * 一次性自愈：v1.0.4 曾把内置中药的空分类写成「其他」，遮住了 assets 的原始分类。
+     * 只处理 assets 中确实存在、且分类非空的内置药；真正的自定义药一律不动。
+     */
+    suspend fun healHerbCategories(herbs: List<Herb>) {
+        val byName = herbs.associateBy { it.name }
+        for (o in catalogOverrides.all()) {
+            if (o.kind != "herb") continue
+            val asset = byName[o.name] ?: continue
+            if (asset.category.isBlank()) continue
+            if (o.category.isBlank() || o.category.trim() == "其他") {
+                catalogOverrides.updateCategory("herb", o.name, asset.category)
+            }
+        }
+    }
+
+    /** 仅清理西药/中成药覆盖层里被误写成「其他」的分类，置空表示回退 assets。 */
+    suspend fun sanitizeMedCategories() {
+        for (o in catalogOverrides.all()) {
+            if (o.kind != "western" && o.kind != "patent") continue
+            if (o.category.trim() == "其他") {
+                catalogOverrides.updateCategory(o.kind, o.name, "")
+            }
+        }
+    }
+
     suspend fun normalizeAliases(): Int {
         val rows = catalogAliases.all()
         if (rows.isEmpty()) return 0
@@ -841,3 +910,6 @@ class Repository(
 
     private fun newBatch(): String = UUID.randomUUID().toString()
 }
+
+/** 模板保存结果：finalName 为去重后的实际名称，renamed 表示是否自动加了序号。 */
+data class TemplateSaveResult(val id: Long, val finalName: String, val renamed: Boolean)

@@ -41,11 +41,12 @@ object CatalogSorting {
         "止血类", "活血类", "补益类", "安神类"
     )
 
+    /** 十二经流注次序，其后为任脉、督脉、经外奇穴。 */
     val MERIDIANS = listOf(
         "手太阴肺经", "手阳明大肠经", "足阳明胃经", "足太阴脾经",
         "手少阴心经", "手太阳小肠经", "足太阳膀胱经", "足少阴肾经",
         "手厥阴心包经", "手少阳三焦经", "足少阳胆经", "足厥阴肝经",
-        "督脉", "任脉", "经外奇穴"
+        "任脉", "督脉", "经外奇穴"
     )
 
     fun categoriesFor(kind: String): List<String> = when (kind) {
@@ -102,6 +103,38 @@ object CatalogSorting {
                 .thenBy { it.pinyin.ifBlank { it.name }.lowercase(Locale.ROOT) }
                 .thenBy { it.name }
         )
+
+    /** 与主界面 FilterChip 完全一致的分类顺序（即分组结果的 key 顺序）。 */
+    fun categorySequence(
+        kind: String,
+        entries: List<SortableEntry>,
+        index: Map<String, Int> = emptyMap()
+    ): List<String> = grouped(kind, entries, index).map { it.first }
+
+    /**
+     * 把某类目的原始分类按 [sequence] 排序；未出现在序列中的分类排最后。
+     * 中药保持教材大纲顺序，其余同类内按名称。
+     */
+    fun orderedCategories(
+        kind: String,
+        categories: List<String>,
+        sequence: List<String>
+    ): List<String> {
+        if (kind == "acupoint") {
+            // 腧穴：严格按十二经流注 + 任/督/奇穴；自定义经络排在标准序列之后并按名称排序。
+            val meridianRank = MERIDIANS.withIndex().associate { it.value to it.index }
+            return categories.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                .sortedWith(compareBy<String> { meridianRank[it] ?: MERIDIANS.size }.thenBy { it })
+        }
+        val position = sequence.withIndex().associate { it.value to it.index }
+        val comparator = compareBy<String> { raw ->
+            val norm = normalizeCategory(kind, raw)
+            position[norm] ?: sequence.size
+        }.thenBy {
+            if (kind == "herb") CategoryOrder.display(it) else it
+        }
+        return categories.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sortedWith(comparator)
+    }
 
     fun grouped(kind: String, entries: List<SortableEntry>, index: Map<String, Int> = emptyMap()): List<Pair<String, List<SortableEntry>>> {
         val order = categoriesFor(kind)

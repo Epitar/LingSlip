@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CatalogAliasEntity::class,
         InboxItemEntity::class
     ],
-    version = 13,
+    version = 15,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -357,14 +357,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+    /** 14 → 15：中药功效分类 / 腧穴经络的覆盖字段，仅加列，不重建表。 */
+    val MIGRATION_14_15 = object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE catalog_overrides ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+    /** 13 → 14：模板名称允许重复（同名不同说明可并存），唯一索引降级为普通索引。 */
+    val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS index_templates_name")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_templates_name ON templates(name)")
+        }
+    }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                    MIGRATION_11_12, MIGRATION_12_13
+                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
                 )
                 .fallbackToDestructiveMigrationOnDowngrade()
                 .build()
     }
+
 }

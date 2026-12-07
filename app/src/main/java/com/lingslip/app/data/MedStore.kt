@@ -24,6 +24,44 @@ class MedStore(private val database: AppDatabase) {
 
     fun observeAll(): Flow<List<MedicationEntity>> = dao.observeAll()
 
+    /**
+     * 把历史「商品名」并入别名，并把 medications 的 brand 列降级为别名检索缓存。
+     * 幂等：别名已存在时不会重复插入。
+     */
+    suspend fun mergeBrandsIntoAliases() {
+        val aliasDao = database.catalogAliasDao()
+        for (med in dao.withBrands()) {
+            val kind = med.kind
+            val existing = aliasDao.forEntry(kind, med.genericName).map { it.alias }.toSet()
+            val rows = ArrayList<CatalogAliasEntity>()
+            for (brand in med.brandNames.split(',', '，')) {
+                val name = brand.trim()
+                if (name.isEmpty() || name in existing) continue
+                rows += CatalogAliasEntity(
+                    kind = kind,
+                    name = med.genericName,
+                    alias = name,
+                    pinyin = Polyphone.spaceOf(Polyphone.syllables(name))
+                )
+            }
+            if (rows.isNotEmpty()) aliasDao.insert(rows)
+            val merged = (existing + rows.map { it.alias }).toList()
+            val pinyin = merged.map { name ->
+                rows.firstOrNull { it.alias == name }?.pinyin
+                    ?: Polyphone.spaceOf(Polyphone.syllables(name))
+            }
+            dao.updateBrands(med.id, merged.joinToString(","), pinyin.joinToString("|"))
+        }
+    }
+
+    /** 用户编辑别名后，把同一份列表写入检索缓存，搜索无需再区分「商品名」。 */
+    suspend fun setAliasCache(kind: String, generic: String, names: List<String>) {
+        val med = dao.findByName(generic) ?: return
+        if (med.kind != kind) return
+        val pinyin = names.map { Polyphone.spaceOf(Polyphone.syllables(it)) }
+        dao.updateBrands(med.id, names.joinToString(","), pinyin.joinToString("|"))
+    }
+
     fun invalidate() {
         synchronized(cache) { cache.clear() }
     }

@@ -44,6 +44,30 @@ class CatalogLayerTest {
     }
 
     @Test
+    fun `blank or other category falls back to builtin`() {
+        val dirty = listOf(
+            CatalogOverrideEntity(kind = "herb", name = "黄芪", category = ""),
+            CatalogOverrideEntity(kind = "herb", name = "附子", category = "其他")
+        )
+        val herbs = CatalogLayer.herbs(catalog, dirty, emptyList())
+        assertEquals("补虚药·补气药", herbs.first { it.name == "黄芪" }.category)
+        assertEquals("温里药", herbs.first { it.name == "附子" }.category)
+    }
+
+    @Test
+    fun `override category applies to herb and acupoint`() {
+        val herbOverride = CatalogOverrideEntity(kind = "herb", name = "附子", category = "温阳药")
+        val herb = CatalogLayer.herbs(catalog, listOf(herbOverride), emptyList())
+            .first { it.name == "附子" }
+        assertEquals("温阳药", herb.category)
+
+        val pointOverride = CatalogOverrideEntity(kind = "acupoint", name = "中府", category = "肺经要穴")
+        val point = CatalogLayer.points(catalog, listOf(pointOverride), emptyList())
+            .first { it.name == "中府" }
+        assertEquals("肺经要穴", point.meridian)
+    }
+
+    @Test
     fun `hidden builtin stays in list but flagged`() {
         val override = CatalogOverrideEntity(kind = "herb", name = "附子", hidden = true)
         val herbs = CatalogLayer.herbs(catalog, listOf(override), emptyList())
@@ -145,5 +169,13 @@ class CatalogLayerTest {
         listOf("麻黄", "桂枝", "黄芪", "附子", "当归", "金银花", "茯苓", "陈皮", "甘草").forEach {
             assertTrue("缺少高频药味 $it", it in names)
         }
+    }
+
+    @Test
+    fun herbEntries_carryAliasTagsFromDatabase() {
+        val catalog = Catalog(herbs = listOf(Herb(name = "肉桂", pinyin = "rou gui", initials = "rg", category = "温里药")), meridians = emptyList(), decoctions = emptyList(), units = emptyList())
+        val entries = CatalogLayer.herbs(catalog, emptyList(), emptyList(), mapOf("肉桂" to listOf("企边桂", "桂皮")))
+        val entry = entries.first { it.name == "肉桂" }
+        assertEquals(listOf("企边桂", "桂皮"), entry.aliases)
     }
 }

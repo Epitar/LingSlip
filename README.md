@@ -132,3 +132,5 @@ Copyright (c) 2026 Epitar
 
 本项目采用 **GNU General Public License v3.0** 许可，全文见 [LICENSE](LICENSE)。
 你可以自由使用、修改与分发，但衍生作品必须以相同协议开源，且不提供任何担保。
+
+> 当前版本：**1.1.0**（versionCode 111）。

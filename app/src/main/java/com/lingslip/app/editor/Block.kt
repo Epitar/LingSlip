@@ -144,18 +144,24 @@ data class WesternItem(
             else -> name
         }
 
-    /** ????????????????????? 0? */
+    /** 是否存在可切换的第二个名称（别名 / 商品名 / 英文名）。 */
+    val canSwitch: Boolean
+        get() = brandList.isNotEmpty() || english.isNotBlank() || selectedAlias.isNotBlank()
+
+    private fun modeAvailable(m: Int): Boolean = when (m % 4) {
+        1 -> brandList.isNotEmpty()
+        2 -> english.isNotBlank()
+        3 -> selectedAlias.isNotBlank()
+        else -> true
+    }
+
+    /** 通用名 → 中文别名 → 商品名 → 英文名 循环。 */
     fun nextMode(): Int {
-        var m = (mode + 1) % 4
-        repeat(4) {
-            val ok = when (m) {
-                1 -> brandList.isNotEmpty()
-                2 -> english.isNotBlank()
-                3 -> selectedAlias.isNotBlank()
-                else -> true
-            }
-            if (ok) return m
-            m = (m + 1) % 4
+        val order = intArrayOf(0, 3, 1, 2)
+        val start = order.indexOf(mode % 4).let { if (it < 0) 0 else it }
+        for (step in 1..order.size) {
+            val candidate = order[(start + step) % order.size]
+            if (modeAvailable(candidate)) return candidate
         }
         return 0
     }
@@ -171,9 +177,24 @@ data class PrescriptionItem(
     val dose: String,
     val unit: String,
     val decoction: String = "",
-    /** ?????????????????? [name]? */
-    val display: String = ""
+    /** 当前展示名；为空时回退到 [name]。 */
+    val display: String = "",
+    /** 可切换名称，用 `|` 分隔（通用名之外的别名）。 */
+    val alternates: String = ""
 ) {
+    val alternateNames: List<String>
+        get() = alternates.split('|').map { it.trim() }.filter { it.isNotEmpty() && it != name }
+
+    val canSwitch: Boolean
+        get() = alternateNames.isNotEmpty()
+
+    fun nextDisplay(): String {
+        val names = listOf(name) + alternateNames
+        val current = display.ifBlank { name }
+        val next = names[(names.indexOf(current).coerceAtLeast(0) + 1) % names.size]
+        return if (next == name) "" else next
+    }
+
     fun cellText(): String {
         val shown = display.ifBlank { name }
         val base = "$shown $dose$unit"

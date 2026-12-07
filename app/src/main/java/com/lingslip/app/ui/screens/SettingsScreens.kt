@@ -108,7 +108,11 @@ import com.lingslip.app.data.CatalogSortMode
 import com.lingslip.app.data.CatalogSorting
 import com.lingslip.app.data.SortableEntry
 import com.lingslip.app.ui.components.ALPHABET
+import com.lingslip.app.ui.components.CatalogDraft
+import com.lingslip.app.ui.components.CatalogEntryFormDialog
+import com.lingslip.app.ui.components.CatalogEntryFields
 import com.lingslip.app.ui.components.CategoryChipRow
+import com.lingslip.app.ui.components.rememberCategoryOptions
 import com.lingslip.app.ui.components.CategoryHeader
 import com.lingslip.app.ui.components.LetterIndexBar
 import com.lingslip.app.data.CatalogLayer
@@ -243,28 +247,36 @@ fun SettingsScreen(app: LingSlipApp, nav: NavController) {
             onDismissRequest = { showTimeDialog = false },
             title = { Text("就诊时间格式") },
             text = {
-                Column {
-                    Text(
-                        "仅影响展示精度，已有病历不受影响。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    VisitTimes.patterns.forEach { p ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    VisitTimes.patterns.forEach { pattern ->
                         Row(
-                            Modifier.fillMaxWidth().clickable {
-                                scope.launch { app.settings.setTimeFormat(p.id) }
-                                VisitTimes.apply(p.id)
-                                showTimeDialog = false
-                            }.padding(vertical = 8.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    scope.launch {
+                                        app.settings.setTimeFormat(pattern.id)
+                                        VisitTimes.apply(pattern.id)
+                                    }
+                                    showTimeDialog = false
+                                }
+                                .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(selected = settings.timeFormat == p.id, onClick = {
-                                scope.launch { app.settings.setTimeFormat(p.id) }
-                                VisitTimes.apply(p.id)
-                                showTimeDialog = false
-                            })
-                            Text(p.label)
+                            RadioButton(
+                                selected = settings.timeFormat == pattern.id,
+                                onClick = {
+                                    scope.launch {
+                                        app.settings.setTimeFormat(pattern.id)
+                                        VisitTimes.apply(pattern.id)
+                                    }
+                                    showTimeDialog = false
+                                }
+                            )
+                            Text(pattern.label, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -738,6 +750,7 @@ private fun FontRow(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -772,6 +785,7 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
     var editForm by remember { mutableStateOf("") }
     var editSpec by remember { mutableStateOf("") }
     var editAmount by remember { mutableStateOf("") }
+    var editCategory by remember { mutableStateOf("") }
     var editOpen by remember { mutableStateOf(false) }
     var editAliasTags by remember { mutableStateOf<List<NameTag>>(emptyList()) }
     var editBrandTags by remember { mutableStateOf<List<NameTag>>(emptyList()) }
@@ -783,6 +797,7 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
     var tagInput by remember { mutableStateOf("") }
     var brandInput by remember { mutableStateOf("") }
     var addOpen by remember { mutableStateOf(false) }
+    var addDraft by remember { mutableStateOf(CatalogDraft()) }
     var sortMode by rememberSaveable { mutableStateOf(CatalogSortMode.CATEGORY) }
     var sortMenuOpen by remember { mutableStateOf(false) }
 
@@ -792,6 +807,27 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
     val decoctions = remember(customDecoctions, overrides) { CatalogLayer.decoctions(app.catalog, overrides, customDecoctions) }
     val westernMeds = remember(customMeds, overrides) { CatalogLayer.western(app.catalog, overrides, customMeds) }
     val patentMeds = remember(customMeds, overrides) { CatalogLayer.patents(app.catalog, overrides, customMeds) }
+
+    val formOptions = remember(customMeds, overrides) {
+        (app.catalog.western.map { it.form } + app.catalog.patent.map { it.form } +
+            customMeds.map { it.form } + overrides.filter { it.kind == "western" || it.kind == "patent" }.map { it.form })
+            .filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val decoctionOptions = remember(customDecoctions, overrides) {
+        (decoctions.map { it.name } + overrides.filter { it.kind == "decoction" }.map { it.decoction })
+            .filter { it.isNotBlank() }.distinct().sorted()
+    }
+    // 分类候选严格按类目取数：与病历编辑器共用 rememberCategoryOptions，顺序同主界面 Chip。
+    val herbCategoryOptions = rememberCategoryOptions(app, "herb")
+    val westernCategoryOptions = rememberCategoryOptions(app, "western")
+    val patentCategoryOptions = rememberCategoryOptions(app, "patent")
+    val acupointCategoryOptions = rememberCategoryOptions(app, "acupoint")
+    val categoriesByKind = mapOf(
+        "herb" to herbCategoryOptions,
+        "western" to westernCategoryOptions,
+        "patent" to patentCategoryOptions,
+        "acupoint" to acupointCategoryOptions
+    )
 
     val searchNames = remember(query, medsAll, aliasRows, tab) {
         if (query.isBlank() || (tab != 1 && tab != 2)) null
@@ -815,13 +851,25 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
         spec: String = "",
         amount: String = "",
         pinyin: String = "",
+        category: String = "",
         hidden: Boolean = false,
         deleted: Boolean = false,
         tagList: List<NameTag>? = null
     ) {
         scope.launch {
             app.repository.setCatalogOverride(
-                kind, name, alias, dose, dec, form, spec, amount, pinyin, hidden, deleted
+                kind = kind,
+                name = name,
+                alias = alias,
+                defaultDose = dose,
+                decoction = dec,
+                form = form,
+                spec = spec,
+                amount = amount,
+                pinyin = pinyin,
+                category = category,
+                hidden = hidden,
+                deleted = deleted
             )
             app.repository.setAliasTags(
                 kind, name, tagList ?: splitAliases(alias).map { NameTag(it) }
@@ -844,18 +892,29 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
             .joinToString("?") { it.alias }
             .ifBlank { o?.alias.orEmpty() }
         editPinyin = o?.pinyin.orEmpty().ifBlank {
-            medsAll.firstOrNull { it.genericName == name && it.kind == kind }?.pinyinSpace.orEmpty()
+            when (kind) {
+                "herb" -> app.catalog.herbs.firstOrNull { it.name == name }?.pinyin.orEmpty()
+                "acupoint" -> app.catalog.pointPinyin[name].orEmpty()
+                else -> medsAll.firstOrNull { it.genericName == name && it.kind == kind }
+                    ?.pinyinSpace.orEmpty()
+            }
         }.ifBlank { Polyphone.spaceOf(Polyphone.syllables(name)) }
         editDose = o?.defaultDose.orEmpty()
         editDecoction = o?.decoction.orEmpty()
         editForm = o?.form.orEmpty()
         editSpec = o?.spec.orEmpty()
         editAmount = o?.amount.orEmpty()
+        editCategory = o?.category.orEmpty().ifBlank {
+            when (kind) {
+                "herb" -> app.catalog.herbs.firstOrNull { it.name == name }?.category.orEmpty()
+                "acupoint" -> points.firstOrNull { it.name == name }?.meridian.orEmpty()
+                else -> medsAll.firstOrNull { it.genericName == name }?.category.orEmpty()
+            }
+        }
         editAliasTags = aliasRows.filter { it.kind == kind && it.name == name }
             .map { NameTag(it.alias, it.pinyin) }
-        editBrandTags = if (kind == "western" || kind == "patent") {
-            medsAll.firstOrNull { it.genericName == name }?.let { MedTags.brands(it) }.orEmpty()
-        } else emptyList()
+        // 商品名已并入别名（逻辑废弃），此处不再单独读取。
+        editBrandTags = emptyList()
         val med = if (kind == "western" || kind == "patent") {
             medsAll.firstOrNull { it.genericName == name }
         } else null
@@ -938,7 +997,7 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
                             onEdit = { openEditor("herb", item.name) },
                             onToggle = {
                                 if (item.builtin) {
-                                    save("herb", item.name, item.alias, item.defaultDose, item.defaultDecoction, hidden = !item.hidden)
+                                    save("herb", item.name, item.alias, "", item.defaultDecoction, category = item.category, hidden = !item.hidden)
                                 } else {
                                     scope.launch { app.repository.setCatalogHidden("herb", item.name, !item.hidden) }
                                 }
@@ -1062,7 +1121,8 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
 
             if (canSort && sortMode == CatalogSortMode.CATEGORY) {
                 CategoryChipRow(
-                    categories = listOf("全部") + groupRows.map { it.first },
+                    categories = listOf("全部") +
+                        CatalogSorting.categorySequence(kinds[tab], entries),
                     selected = selectedCategory ?: "全部",
                     onPick = { category ->
                         selectedCategory = if (category == "全部" || selectedCategory == category) null else category
@@ -1153,186 +1213,177 @@ fun CustomDataScreen(app: LingSlipApp, nav: NavController) {
     }
     if (editOpen) {
         val kind = kinds[tab]
-        AlertDialog(
-            onDismissRequest = { editOpen = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "编辑「" + editName + "」",
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    IconButton(onClick = { pinyinEditOpen = true }) {
-                        Icon(
-                            Icons.Outlined.Edit,
-                            contentDescription = "修改拼音",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+        val current = overrides.firstOrNull { it.kind == kind && it.name == editName }
+        CatalogEntryFormDialog(
+            kind = kind,
+            title = "编辑「" + editName + "」",
+            initial = CatalogDraft(),
+            draft = CatalogDraft(
+                name = editName,
+                aliases = editAliasTags,
+                brands = editBrandTags,
+                pinyin = editPinyin,
+                category = editCategory,
+                decoction = editDecoction,
+                form = editForm,
+                spec = editSpec,
+                amount = editAmount
+            ),
+            onDraftChange = { draft ->
+                editName = draft.name
+                editAliasTags = draft.aliases
+                editBrandTags = draft.brands
+                editPinyin = draft.pinyin
+                editCategory = draft.category
+                editDecoction = draft.decoction
+                editForm = draft.form
+                editSpec = draft.spec
+                editAmount = draft.amount
+            },
+            categories = categoriesByKind[kind].orEmpty(),
+            decoctions = decoctionOptions,
+            forms = formOptions,
+            nameEditable = false,
+            onEditPinyin = { pinyinEditOpen = true },
+            onEditTag = { isBrand, index ->
+                tagEditIsBrand = isBrand
+                tagEditIndex = index
+                val tag = if (isBrand) editBrandTags.getOrNull(index) else editAliasTags.getOrNull(index)
+                if (tag != null) {
+                    tagEditName = tag.name
+                    tagEditPinyin = tag.pinyin
+                    tagEditOpen = true
                 }
             },
-            text = {
-                Column {
-                    Text("别名", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        editAliasTags.forEachIndexed { index, tag ->
-                            InputChip(
-                                selected = false,
-                                onClick = {
-                                    tagEditIsBrand = false
-                                    tagEditIndex = index
-                                    tagEditName = tag.name
-                                    tagEditPinyin = tag.pinyin
-                                    tagEditOpen = true
-                                },
-                                label = { Text(tag.name) },
-                                trailingIcon = {
-                                    Icon(
-                                        Icons.Outlined.Close,
-                                        contentDescription = "删除别名",
-                                        modifier = Modifier.size(14.dp).clickable {
-                                            editAliasTags = editAliasTags.filterIndexed { i, _ -> i != index }
-                                        }
-                                    )
-                                }
+            titleAction = {
+                IconButton(onClick = { pinyinEditOpen = true }) {
+                    Icon(
+                        Icons.Outlined.Edit,
+                        contentDescription = "修改拼音",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            },
+            onDismiss = { editOpen = false },
+            onConfirm = { data ->
+                save(
+                    kind = kind,
+                    name = editName,
+                    alias = data.aliases.joinToString("、") { it.name },
+                    dose = "",
+                    dec = data.decoction,
+                    form = data.form,
+                    spec = data.spec,
+                    amount = data.amount,
+                    pinyin = data.pinyin,
+                    category = data.category,
+                    hidden = current?.hidden == true,
+                    deleted = current?.deleted == true,
+                    tagList = data.aliases
+                )
+                if (tab == 1 || tab == 2) {
+                    medsAll.firstOrNull { it.genericName == editName }?.let { med ->
+                        scope.launch {
+                            app.meds.update(
+                                med = med, generic = med.genericName, english = med.englishName,
+                                brands = MedTags.namesOf(data.aliases),
+                                brandPinyin = MedTags.pinyinOf(data.aliases),
+                                form = data.form.ifBlank { med.form },
+                                spec = data.spec.ifBlank { med.spec },
+                                amount = data.amount.ifBlank { med.amount },
+                                category = data.category.ifBlank { med.category }
                             )
                         }
-                        if (tab == 1 || tab == 2) {
-                            editBrandTags.forEachIndexed { index, tag ->
-                                InputChip(
-                                    selected = false,
-                                    onClick = {
-                                        tagEditIsBrand = true
-                                        tagEditIndex = index
-                                        tagEditName = tag.name
-                                        tagEditPinyin = tag.pinyin
-                                        tagEditOpen = true
-                                    },
-                                    label = { Text(tag.name) },
-                                    trailingIcon = {
-                                        Icon(
-                                            Icons.Outlined.Close,
-                                            contentDescription = "删除别名",
-                                            modifier = Modifier.size(14.dp).clickable {
-                                                editBrandTags = editBrandTags.filterIndexed { i, _ -> i != index }
-                                            }
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.OutlinedTextField(
-                            value = tagInput, onValueChange = { tagInput = it },
-                            label = { Text("新增别名") }, singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = {
-                            val name = tagInput.trim()
-                            if (name.isNotEmpty()) {
-                                if (tab == 1 || tab == 2) {
-                                    if (editBrandTags.none { it.name == name }) {
-                                        editBrandTags = editBrandTags + NameTag(name, Pinyin.suggestSyllables(name))
-                                    }
-                                } else if (editAliasTags.none { it.name == name }) {
-                                    editAliasTags = editAliasTags + NameTag(name, Pinyin.suggestSyllables(name))
-                                }
-                                tagInput = ""
-                            }
-                        }) { Text("添加") }
-                    }
-                    if (tab == 0) {
-                        Spacer(Modifier.height(8.dp))
-                        androidx.compose.material3.OutlinedTextField(
-                            value = editDose, onValueChange = { editDose = it },
-                            label = { Text("默认剂量（如 10）") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        androidx.compose.material3.OutlinedTextField(
-                            value = editDecoction, onValueChange = { editDecoction = it },
-                            label = { Text("默认特殊煎法（可选）") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (tab == 1 || tab == 2) {
-                        Spacer(Modifier.height(8.dp))
-                        androidx.compose.material3.OutlinedTextField(
-                            value = editForm, onValueChange = { editForm = it },
-                            label = { Text("常用剂型（如 片剂）") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        androidx.compose.material3.OutlinedTextField(
-                            value = editSpec, onValueChange = { editSpec = it },
-                            label = { Text("常用规格（如 0.5g）") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        androidx.compose.material3.OutlinedTextField(
-                            value = editAmount, onValueChange = { editAmount = it },
-                            label = { Text("默认数量（如 2盒）") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val current = overrides.firstOrNull { it.kind == kind && it.name == editName }
-                    save(
-                        kind, editName, editAliasTags.joinToString("、") { it.name }, editDose, editDecoction,
-                        editForm, editSpec, editAmount, editPinyin,
-                        hidden = current?.hidden == true,
-                        deleted = current?.deleted == true,
-                        tagList = editAliasTags
-                    )
-                    if (tab == 1 || tab == 2) {
-                        medsAll.firstOrNull { it.genericName == editName }?.let { med ->
-                            scope.launch {
-                                app.meds.update(
-                                    med = med, generic = med.genericName, english = med.englishName,
-                                    brands = MedTags.namesOf(editBrandTags),
-                                    brandPinyin = MedTags.pinyinOf(editBrandTags),
-                                    form = editForm.ifBlank { med.form },
-                                    spec = editSpec.ifBlank { med.spec },
-                                    amount = editAmount.ifBlank { med.amount },
-                                    category = med.category
-                                )
-                            }
-                        }
-                    }
-                    editOpen = false
-                }) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { editOpen = false }) { Text("取消") } }
+                editOpen = false
+            }
         )
     }
 
     if (addOpen) {
-        AddCatalogEntryDialog(
+        CatalogEntryFormDialog(
             kind = kinds[tab],
-            tabLabel = tabs[tab],
+            title = "新增" + tabs[tab],
+            initial = addDraft,
+            draft = addDraft,
+            onDraftChange = { addDraft = it },
+            categories = categoriesByKind[kinds[tab]].orEmpty(),
+            decoctions = decoctionOptions,
+            forms = formOptions,
             onDismiss = { addOpen = false },
-            onConfirm = { name, form, spec, amount, category, meridian ->
-                scope.launch {
-                    when (kinds[tab]) {
-                        "herb" -> {
-                            app.repository.addCustomHerb(name, category)
-                            save("herb", name, dose = amount)
+            onConfirm = { data ->
+                val name = data.name.trim()
+                if (name.isNotEmpty()) {
+                    scope.launch {
+                        when (kinds[tab]) {
+                            "herb" -> {
+                                val auto = app.catalog.herbs.firstOrNull { it.name == name }?.pinyin
+                                    .orEmpty()
+                                    .ifBlank { Polyphone.spaceOf(Polyphone.syllables(name)) }
+                                app.repository.addCustomHerb(name, data.category.ifBlank { "其他" })
+                                if (data.aliases.isNotEmpty()) {
+                                    app.repository.setAliasTags("herb", name, data.aliases)
+                                }
+                                save(
+                                    kind = "herb",
+                                    name = name,
+                                    alias = data.aliases.joinToString("、") { it.name },
+                                    dose = "",
+                                    dec = data.decoction,
+                                    pinyin = auto,
+                                    category = data.category.ifBlank { "其他" }
+                                )
+                            }
+                            "western", "patent" -> {
+                                val auto = Polyphone.spaceOf(Polyphone.syllables(name))
+                                app.meds.add(
+                                    name,
+                                    kinds[tab],
+                                    form = data.form,
+                                    spec = data.spec,
+                                    amount = data.amount,
+                                    category = data.category.ifBlank { "自定义" }
+                                )
+                                if (data.aliases.isNotEmpty()) {
+                                    app.repository.setAliasTags(kinds[tab], name, data.aliases)
+                                }
+                                app.meds.setAliasCache(
+                                    kinds[tab], name, data.aliases.map { it.name }
+                                )
+                                save(
+                                    kind = kinds[tab],
+                                    name = name,
+                                    pinyin = auto,
+                                    form = data.form,
+                                    spec = data.spec,
+                                    amount = data.amount,
+                                    category = data.category.ifBlank { "自定义" }
+                                )
+                            }
+                            "unit" -> app.repository.addCustomUnit(name)
+                            "acupoint" -> {
+                                val auto = app.catalog.pointPinyin[name].orEmpty()
+                                    .ifBlank { Polyphone.spaceOf(Polyphone.syllables(name)) }
+                                app.repository.addCustomAcupoint(
+                                    name,
+                                    data.category.ifBlank { "自定义" }
+                                )
+                                if (data.aliases.isNotEmpty()) {
+                                    app.repository.setAliasTags("acupoint", name, data.aliases)
+                                }
+                            }
+                            else -> app.repository.addCustomDecoction(name)
                         }
-                        "western", "patent" -> {
-                            app.meds.add(name, kinds[tab], form = form, spec = spec, amount = amount, category = "自定义")
-                        }
-                        "unit" -> app.repository.addCustomUnit(name)
-                        "acupoint" -> app.repository.addCustomAcupoint(name, meridian)
-                        else -> app.repository.addCustomDecoction(name)
+                        app.meds.invalidate()
+                        addDraft = CatalogDraft()
+                        addOpen = false
+                        android.widget.Toast.makeText(
+                            context,
+                            "已自动生成拼音，若检索有误请前往编辑修改",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
-                    app.meds.invalidate()
-                    addOpen = false
                 }
             }
         )
@@ -1859,9 +1910,10 @@ private fun SyllableEditorDialog(
     val units = remember(name) { AliasUnits.units(name) }
     val preset = remember(name, initial) {
         val tokens = Polyphone.fromRaw(initial)
-        if (tokens.size == units.size) tokens else {
-            val suggested = Pinyin.suggestSyllables(name)
-            Polyphone.fromRaw(suggested)
+        val suggested = Polyphone.fromRaw(Pinyin.suggestSyllables(name))
+        if (tokens.size == units.size) tokens
+        else units.mapIndexed { index, _ ->
+            tokens.getOrNull(index).orEmpty().ifBlank { suggested.getOrNull(index).orEmpty() }
         }
     }
     val values = remember(name, initial) {

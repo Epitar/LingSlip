@@ -1,5 +1,7 @@
 package com.lingslip.app.ui.screens
 
+import android.widget.Toast
+
 import com.lingslip.app.ui.components.AddFab
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -152,6 +155,7 @@ private val TEMPLATE_TOOLS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TemplateEditScreen(app: LingSlipApp, nav: NavController, templateId: Long) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val controller = remember { EditorController() }
     var loaded by remember { mutableStateOf(templateId == 0L) }
@@ -215,14 +219,21 @@ fun TemplateEditScreen(app: LingSlipApp, nav: NavController, templateId: Long) {
             return
         }
         scope.launch {
-            app.repository.saveTemplate(
+            val result = app.repository.saveTemplate(
                 id = if (templateId == 0L) null else templateId,
                 name = name,
                 description = description,
                 content = MarkdownCodec.serialize(blocks)
             )
-            dirty = false
-            nav.popBackStack()
+            if (result.id <= 0L) {
+                Toast.makeText(context, "保存失败：请稍后重试", Toast.LENGTH_SHORT).show()
+            } else {
+                if (result.renamed) {
+                    Toast.makeText(context, "已保存为 ${result.finalName}", Toast.LENGTH_SHORT).show()
+                }
+                dirty = false
+                nav.popBackStack()
+            }
         }
     }
 

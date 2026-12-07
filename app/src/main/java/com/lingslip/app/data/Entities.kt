@@ -141,7 +141,7 @@ data class RecordTagCrossRef(
 )
 
 /** 自定义模板：保存病历正文结构。 */
-@Entity(tableName = "templates", indices = [Index(value = ["name"], unique = true)])
+@Entity(tableName = "templates", indices = [Index(value = ["name"])])
 data class TemplateEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -213,6 +213,9 @@ data class CatalogOverrideEntity(
     /** 西药默认数量 / 总量 */
     @ColumnInfo(defaultValue = "''")
     val amount: String = "",
+    /** 中药功效分类 / 腧穴所属经络（覆盖内置展示） */
+    @ColumnInfo(defaultValue = "''")
+    val category: String = "",
     /** 用户手动维护的拼音（全拼/首字母），为空时用系统/内置拼音 */
     @ColumnInfo(defaultValue = "''")
     val pinyin: String = "",

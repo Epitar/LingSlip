@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -26,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,12 +59,17 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lingslip.app.LingSlipApp
+import com.lingslip.app.ui.components.CatalogDraft
+import com.lingslip.app.ui.components.CatalogEntryFormDialog
+import com.lingslip.app.ui.components.rememberCategoryOptions
 import com.lingslip.app.ui.components.PrescriptionHeader
 import com.lingslip.app.data.CatalogLayer
 import com.lingslip.app.data.HerbEntry
+import com.lingslip.app.data.Pinyin
 import com.lingslip.app.ui.TextInputDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -92,8 +100,14 @@ fun HerbPrescriptionSheet(
     val customDecoctions by app.repository.custom.observeDecoctions().collectAsStateWithLifecycle(emptyList())
     val overrides by app.repository.observeCatalogOverrides().collectAsStateWithLifecycle(emptyList())
     val catalog = remember { app.catalog }
-    val herbs = remember(customHerbs, overrides) {
-        CatalogLayer.herbs(catalog, overrides, customHerbs).filter { !it.hidden }
+    // 别名标签来自 catalog_aliases，必须在打开面板时加载；否则 HerbEntry.aliases 恒为空，
+    // 搜索能命中别名、添加后却拿不到别名列表，⇄ 按钮也就永远不会出现。
+    var aliasMap by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        aliasMap = runCatching { app.repository.catalogAliases("herb") }.getOrDefault(emptyMap())
+    }
+    val herbs = remember(customHerbs, overrides, aliasMap) {
+        CatalogLayer.herbs(catalog, overrides, customHerbs, aliasMap).filter { !it.hidden }
     }
     val units = remember(customUnits, overrides) {
         CatalogLayer.units(catalog, overrides, customUnits).filter { !it.hidden }.map { it.name }.distinct()
@@ -108,6 +122,7 @@ fun HerbPrescriptionSheet(
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var customDialog by remember { mutableStateOf(false) }
+    var customDraft by remember { mutableStateOf(CatalogDraft()) }
     var autoFocusName by remember { mutableStateOf<String?>(null) }
     val herbAlternates = remember { mutableStateMapOf<String, List<String>>() }
     val listState = rememberLazyListState()
@@ -119,14 +134,34 @@ fun HerbPrescriptionSheet(
     val results = remember(query, herbs) {
         val q = query.trim()
         if (q.isEmpty()) emptyList()
-        else herbs.filter { CatalogLayer.matches(it.name, it.alias, q, it.pinyinFull, it.initials, it.pinyin) }.take(60)
+        else herbs.filter {
+            val aliasText = (it.alias + " " + it.aliases.joinToString(" ")).trim()
+            CatalogLayer.matches(it.name, aliasText, q, it.pinyinFull, it.initials, it.pinyinSpace, it.aliases)
+        }.take(60)
+    }
+
+    /** 若本次搜索命中的是别名，则新增行默认展示该别名。 */
+    fun matchedAlias(herb: HerbEntry): String? {
+        val q = query.trim()
+        if (q.isEmpty()) return null
+        val compact = q.replace(" ", "").lowercase()
+        return herb.aliases.firstOrNull { alias ->
+            alias.isNotBlank() && alias != herb.name && (
+                alias.contains(q, ignoreCase = true) ||
+                    Pinyin.full(alias).replace(" ", "").lowercase().startsWith(compact) ||
+                    Pinyin.initials(alias).lowercase().startsWith(compact)
+                )
+        }
     }
 
     fun add(herb: HerbEntry) {
         herbAlternates[herb.name] = herb.aliases
         if (selected.any { it.name == herb.name }) return
+        val alias = matchedAlias(herb)
         selected = selected + PrescriptionItem(
             name = herb.name,
+            display = alias.orEmpty(),
+            alternates = herb.aliases.filter { it.isNotBlank() && it != herb.name }.joinToString("|"),
             // 默认剂量为空；只有用户在「内置与自定义数据 → 中药管理」中配置过才带入。
             dose = herb.defaultDose.trim(),
             unit = "g",
@@ -230,24 +265,12 @@ fun HerbPrescriptionSheet(
                         val trimmed = query.trim()
                         if (trimmed.isNotEmpty() && herbs.none { it.name == trimmed }) {
                             item {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            scope.launch {
-                                                app.repository.addCustomHerb(trimmed)
-                                                add(HerbEntry(name = trimmed, category = "自定义"))
-                                            }
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "添加自定义药材「$trimmed」",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                                Text(
+                                    "没有匹配的药材，可在设置中添加，或点击下方「自定义药材」按钮快速新建。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 10.dp)
+                                )
                             }
                         }
                     }
@@ -278,7 +301,7 @@ fun HerbPrescriptionSheet(
                             item = item,
                             units = units,
                             decoctions = decoctions,
-                            alternates = herbAlternates[item.name].orEmpty(),
+                            alternates = (item.alternateNames + herbAlternates[item.name].orEmpty()).distinct(),
                             autoFocus = autoFocusName == item.name,
                             onAutoFocusConsumed = {
                                 if (autoFocusName == item.name) autoFocusName = null
@@ -315,16 +338,36 @@ fun HerbPrescriptionSheet(
         }
     }
 
+    val herbCategories = rememberCategoryOptions(app, "herb")
+
     if (customDialog) {
-        TextInputDialog(
-            title = "添加自定义药材",
-            label = "中药名",
+        CatalogEntryFormDialog(
+            kind = "herb",
+            title = "自定义药材",
+            initial = customDraft,
+            draft = customDraft,
+            onDraftChange = { customDraft = it },
+            categories = herbCategories,
+            decoctions = app.catalog.decoctions,
             onDismiss = { customDialog = false },
-            onConfirm = { name ->
-                scope.launch {
-                    app.repository.addCustomHerb(name)
-                    add(HerbEntry(name = name, category = "自定义"))
-                    customDialog = false
+            onConfirm = { data ->
+                val name = data.name.trim()
+                if (name.isNotEmpty()) {
+                    scope.launch {
+                        app.repository.addCustomHerb(name, data.category.ifBlank { "自定义" })
+                        if (data.aliases.isNotEmpty()) {
+                            app.repository.setAliasTags("herb", name, data.aliases)
+                        }
+                        add(
+                            HerbEntry(
+                                name = name,
+                                category = data.category.ifBlank { "自定义" },
+                                aliases = data.aliases.map { it.name },
+                                defaultDecoction = data.decoction
+                            )
+                        )
+                        customDialog = false
+                    }
                 }
             }
         )
@@ -384,19 +427,40 @@ private fun HerbItemRow(
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val displayNames = listOf(item.name) + alternates.filter { it != item.name }
+            val canSwitch = displayNames.size > 1
+            fun cycleName() {
+                val current = item.display.ifBlank { item.name }
+                val next = displayNames[(displayNames.indexOf(current).coerceAtLeast(0) + 1) % displayNames.size]
+                onChange(item.copy(display = if (next == item.name) "" else next))
+            }
             Text(
                 item.display.ifBlank { item.name },
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .weight(1f)
-                    .clickable(enabled = alternates.size > 1) {
-                        val names = listOf(item.name) + alternates.filter { it != item.name }
-                        val current = item.display.ifBlank { item.name }
-                        val next = names[(names.indexOf(current).coerceAtLeast(0) + 1) % names.size]
-                        onChange(item.copy(display = if (next == item.name) "" else next))
-                    }
+                    .weight(1f, fill = true)
+                    .clickable(enabled = canSwitch) { cycleName() }
             )
+            if (canSwitch) {
+                // 固定 32dp 槽位：即使药名很长也只会压缩文本，不会把按钮挤出屏幕。
+                Box(
+                    Modifier
+                        .widthIn(min = 32.dp, max = 32.dp)
+                        .height(32.dp)
+                        .clickable(onClick = { cycleName() }),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.SwapHoriz,
+                        contentDescription = "切换名称",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
             OutlinedTextField(
                 value = doseField,
                 onValueChange = { value ->

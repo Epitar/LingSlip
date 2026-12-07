@@ -58,6 +58,11 @@ class LingSlipApp : Application() {
             runCatching { repository.normalizeAliases() }
             // 历史别名里可能有「阿莫仙 Amoxil」这类中英混排：启动时幂等拆分并补拼音。
             runCatching { MedStore.seedIfEmpty(this@LingSlipApp, database) }
+            // 自愈 v1.0.4 写入的「其他」分类；仅命中内置药。
+            runCatching { repository.healHerbCategories(catalog.herbs) }
+            runCatching { repository.sanitizeMedCategories() }
+            // 商品名并入别名（逻辑废弃），保留列作为检索缓存。
+            runCatching { meds.mergeBrandsIntoAliases() }
             meds.invalidate()
         }
     }
@@ -76,6 +81,11 @@ class LingSlipApp : Application() {
             // 先清洗历史别名，再播种/刷新内置数据，保证入库拼音就是归一后的结果。
             runCatching { repository.normalizeAliases() }
             runCatching { MedStore.seedIfEmpty(this@LingSlipApp, database) }
+            // 自愈 v1.0.4 写入的「其他」分类；仅命中内置药。
+            runCatching { repository.healHerbCategories(catalog.herbs) }
+            runCatching { repository.sanitizeMedCategories() }
+            // 商品名并入别名（逻辑废弃），保留列作为检索缓存。
+            runCatching { meds.mergeBrandsIntoAliases() }
             meds.invalidate()
         }
         dataVersion += 1

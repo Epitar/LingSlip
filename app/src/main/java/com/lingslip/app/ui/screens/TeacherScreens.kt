@@ -96,6 +96,7 @@ fun TeacherListScreen(app: LingSlipApp, nav: NavController) {
     val teachers by app.repository.observeTeachers().collectAsStateWithLifecycle(emptyList())
     var showAdd by remember { mutableStateOf(false) }
     var dupDraft by remember { mutableStateOf<com.lingslip.app.data.TeacherEntity?>(null) }
+    var pendingTeacherId by remember { mutableStateOf<Long?>(null) }
     var dupExisting by remember { mutableStateOf<com.lingslip.app.data.TeacherEntity?>(null) }
     var dupReason by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<TeacherEntity?>(null) }
@@ -284,14 +285,7 @@ fun TeacherListScreen(app: LingSlipApp, nav: NavController) {
                     if (id <= 0L) {
                         Toast.makeText(context, "未找到该医生信息", Toast.LENGTH_SHORT).show()
                     } else {
-                        // 弹窗先关闭，等这一帧重组完成后在协程里跳转。
-                        scope.launch {
-                            delay(100)
-                            runCatching { nav.navigate("teacher/$id") }
-                                .onFailure {
-                                    Toast.makeText(context, "无法打开该医生", Toast.LENGTH_SHORT).show()
-                                }
-                        }
+                        pendingTeacherId = id
                     }
                 }) { Text("进入已有医生") }
             },
@@ -313,6 +307,24 @@ fun TeacherListScreen(app: LingSlipApp, nav: NavController) {
                 }
             }
         )
+    }
+
+
+    LaunchedEffect(pendingTeacherId) {
+        val id = pendingTeacherId ?: return@LaunchedEffect
+        try {
+            delay(80)
+            val teacher = app.repository.getTeacher(id)
+            if (teacher == null || teacher.deletedAt != null) {
+                Toast.makeText(context, "未找到该医生信息", Toast.LENGTH_SHORT).show()
+            } else {
+                nav.navigate("teacher/$id") { launchSingleTop = true }
+            }
+        } catch (t: Throwable) {
+            Toast.makeText(context, "无法打开该医生", Toast.LENGTH_SHORT).show()
+        } finally {
+            pendingTeacherId = null
+        }
     }
 
 
@@ -558,7 +570,13 @@ fun TeacherDetailScreen(app: LingSlipApp, nav: NavController, teacherId: Long) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val info = teacher
-            if (info != null) {
+            val infoRows = if (info == null) emptyList() else listOf(
+                "出诊地点" to info.clinic,
+                "出诊时间" to info.schedule,
+                "所属科室" to info.department,
+                "职称职务" to info.title
+            )
+            if (info != null && (infoRows.any { it.second.isNotBlank() } || info.note.isNotBlank())) {
                 item {
                     androidx.compose.animation.AnimatedVisibility(
         visible = !searchOpen,

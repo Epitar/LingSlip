@@ -282,6 +282,9 @@ interface TagDao {
     suspend fun insert(tag: TagEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(tag: TagEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCross(ref: RecordTagCrossRef)
 
     @Query("DELETE FROM record_tags WHERE recordId = :recordId")
@@ -324,8 +327,8 @@ interface TemplateDao {
     @Query("SELECT COUNT(*) FROM templates WHERE deletedAt IS NULL")
     suspend fun count(): Int
 
-    @Query("SELECT * FROM templates WHERE name = :name AND deletedAt IS NULL LIMIT 1")
-    suspend fun findByName(name: String): TemplateEntity?
+    @Query("SELECT * FROM templates WHERE name = :name AND deletedAt IS NULL")
+    suspend fun byName(name: String): List<TemplateEntity>
 }
 
 @Dao
@@ -600,6 +603,9 @@ interface CatalogOverrideDao {
     @Query("DELETE FROM catalog_overrides WHERE kind = :kind AND name = :name")
     suspend fun delete(kind: String, name: String)
 
+    @Query("UPDATE catalog_overrides SET category = :category WHERE kind = :kind AND name = :name")
+    suspend fun updateCategory(kind: String, name: String, category: String)
+
     @Query("DELETE FROM catalog_overrides WHERE kind = :kind")
     suspend fun clearKind(kind: String)
 
@@ -630,6 +636,12 @@ interface MedicationDao {
 
     @Query("SELECT * FROM medications WHERE genericName = :name LIMIT 1")
     suspend fun findByName(name: String): MedicationEntity?
+
+    @Query("SELECT * FROM medications WHERE brandNames != ''")
+    suspend fun withBrands(): List<MedicationEntity>
+
+    @Query("UPDATE medications SET brandNames = :brands, brandPinyin = :pinyin WHERE id = :id")
+    suspend fun updateBrands(id: Long, brands: String, pinyin: String)
 
     @Query("SELECT * FROM medications WHERE genericName = :name AND kind = :kind LIMIT 1")
     suspend fun findByKindAndName(name: String, kind: String): MedicationEntity?
